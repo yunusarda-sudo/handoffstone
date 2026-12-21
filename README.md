@@ -6,76 +6,68 @@
 
 > Portable, verifiable, decision-aware context handoffs for AI agents.
 
-## What it is
+When work moves from one agent to another, a chat summary drops the parts that
+matter: *why* a decision was made, *what evidence* backs it, and *how it
+changed*. `handoffstone` carries those across the handoff as structured,
+schema-checked records.
 
-When work moves between agents (ChatGPT → Claude → Codex → OpenCode → ...), a
-chat summary loses the things that actually matter: *why* a decision was made,
-*what evidence* it rests on, and *how it changed*. `handoffstone` is a small,
-dependency-free core for carrying that across the handoff:
+It ships two things:
 
-- **Decisions** with rationale, rejected alternatives, and verification status
-- **Constraints** (non-negotiable rules/preferences) with category and severity
-- **Change history** — which decision replaced which, and why (supersession)
-- **Evidence** locators (file / commit / test / url / conversation) as provenance
-- **Working state** — active task, blockers, next action, completed/remaining progress
-- **Budget-aware packaging** — deterministically fits a package into a token budget
+- **`handoffstone`**: a stdlib-only Python library (no runtime dependencies,
+  Python 3.10+). It stores decisions, constraints, supersession history,
+  evidence locators and working state as local JSONL, and packages them as
+  portable JSON or Markdown within a token budget.
+- **`handoffstone-mcp`**: a local MCP server over stdio (JSON-RPC 2.0) that
+  exposes `context_checkpoint`, `context_resume` and `context_handoff` to MCP
+  hosts.
 
-It is **local-first and stdlib-only**: no network, no API keys, no servers, no
-database. State is plain JSONL under `~/.handoffstone` (or `$HANDOFFSTONE_HOME`). Packages are
-portable JSON/Markdown.
+The package format is described by a JSON Schema contract at
+[`schema/handoff.schema.json`](schema/handoff.schema.json). Writes go through
+guards that fail closed:
+
+- `UnsafeContentError`: recognized secrets or sensitive content are rejected.
+- `InvalidScopeError`: unsafe or mismatched project scopes are rejected.
+- `VerificationError`: a record cannot be `VERIFIED` without usable, explicitly
+  attested evidence.
+
+There is no network access, API key, hosted service or database. State lives
+under `~/.handoffstone`, or under `$HANDOFFSTONE_HOME` if set.
 
 ## Install
 
-No runtime dependencies, Python 3.10+.
-
 ```bash
-# From the GitHub release tag (v0.1.0a3 includes the MCP adapter)
+# A tagged GitHub release (v0.1.0a3 includes the MCP server)
 python -m pip install "git+https://github.com/yunusarda-sudo/handoffstone.git@v0.1.0a3"
 
-# Or from a clone of main
-python -m pip install .
+# From a clone, with the optional dev extra (jsonschema, used by the schema contract test)
+python -m pip install -e '.[dev]'
 ```
 
-The package provides:
-1. `handoffstone`: the core library module (`import handoffstone as cb`).
-2. `handoffstone-mcp`: the stdio MCP bridge command exposing `context_checkpoint`, `context_resume`, and `context_handoff`.
+## Entrypoints
 
-See [MCP setup and security boundaries](docs/MCP.md).
-See [CHANGELOG.md](CHANGELOG.md) for release history, and [SECURITY.md](SECURITY.md) for how to report vulnerabilities.
+| Entrypoint | What it is |
+| --- | --- |
+| `import handoffstone` | The core library. |
+| `python3 handoffstone.py` | Runs the module's built-in smoke test against a throwaway temporary store. It takes no CLI subcommands. |
+| `handoffstone-mcp` (`handoffstone_mcp:main`) | The JSON-RPC 2.0 stdio MCP server. Every tool call fails with `explicit_store_and_allowed_repo_root_required` unless both `HANDOFFSTONE_HOME` and `HANDOFFSTONE_ALLOWED_REPO_ROOT` are set to absolute paths. |
 
-## Quick start
-
-```bash
-# Run core test suite (43 checks)
-python3 test_handoffstone.py
-
-# Run benchmark tests (incl. negative controls)
-python3 test_bench_handoffstone.py
-
-# Run all 157 discovered tests across the entire repository
-python3 -m unittest discover -s . -p "test_*.py"
-
-# Run automated maintainer triage check (AST stdlib-only & negative controls)
-python3 scripts/maintainer_pr_checklist.py --check
-```
-
-### Python API Example
+## Python API
 
 ```python
-import handoffstone as cb
+import handoffstone as hs
 
-# 1. Capture initial technical decision
-first = cb.capture_decision(
+# Record a decision, with the alternative that was rejected
+first = hs.capture_decision(
     project_scope="my-proj",
     agent="agent-alpha",
-    title="Database Choice",
+    title="Database choice",
     decision="Use SQLite with WAL",
     rationale="Local-first, zero ops overhead",
     alternatives=[{"option": "PostgreSQL", "reason_rejected": "Ops overhead unjustified"}],
 )
 
-# 2. Record an architectural constraint
-cb.capture_constraint(
+# Record a constraint
+hs.capture_constraint(
     project_scope="my-proj",
     agent="agent-alpha",
     constraint="Core library must stay stdlib-only",
@@ -83,74 +75,133 @@ cb.capture_constraint(
     severity="critical",
 )
 
-# 3. Supersede with a newer decision when requirements evolve
-second = cb.capture_decision(
+# Replace the earlier decision; the old one is marked SUPERSEDED
+hs.capture_decision(
     project_scope="my-proj",
     agent="agent-alpha",
-    title="Database Choice",
+    title="Database choice",
     decision="Use PostgreSQL",
     rationale="Concurrent multi-writer workloads required",
     supersedes=[first.id],
 )
 
-# 4. Assemble and fit package to token budget
-records = cb.load_records("my-proj", cb.RecordKind.DECISION_RECORD)
-pkg = cb.ContextPackage(
-    decisions=[d for d in records if d.status != cb.VerificationStatus.SUPERSEDED],
-    constraints=cb.load_records("my-proj", cb.RecordKind.CONSTRAINT_RECORD),
-    supersession_history=cb.build_supersession_history(records),
+# Build a package and fit it to a token budget
+decisions = hs.load_records("my-proj", hs.RecordKind.DECISION_RECORD)
+package = hs.ContextPackage(
+    decisions=[d for d in decisions if d.status != hs.VerificationStatus.SUPERSEDED],
+    constraints=hs.load_records("my-proj", hs.RecordKind.CONSTRAINT_RECORD),
+    supersession_history=hs.build_supersession_history(decisions),
     created_by="agent-alpha",
 )
+fitted = hs.fit_package_to_budget(package, max_tokens=2000, wire="compact")
 
-# Fit into a 2,000 token budget for handover
-fitted = cb.fit_package_to_budget(pkg, max_tokens=2000, wire="compact")
-
-print(fitted.to_json())        # Schema-anchored portable JSON
-print(fitted.to_wire_json())   # Space-efficient compact wire encoding
-print(fitted.to_markdown())    # Human-readable Markdown summary
+print(fitted.to_json())       # canonical, schema-anchored JSON
+print(fitted.to_wire_json())  # compact wire encoding of the same data
+print(fitted.to_markdown())   # human-readable summary
 ```
 
-## MCP Integration
+`max_tokens` is a target, not a hard cap: if the core of the package (project
+context and working state) does not fit on its own, the result can still be
+over budget. `ContextPackage.from_json()` and `ContextPackage.from_wire_json()`
+read packages back. Wire decoding rejects malformed input and unknown versions,
+and still accepts the older full-JSON form.
 
-When installed, `handoffstone-mcp` connects to any standard MCP host (Claude Desktop, Cursor, Codex, Antigravity) over stdio:
+## MCP server
+
+Configure your MCP host to launch `handoffstone-mcp` with both environment
+variables set to absolute paths. Example for a JSON-configured host such as
+Claude Desktop or Cursor:
 
 ```json
 {
   "mcpServers": {
     "handoffstone": {
-      "command": "handoffstone-mcp"
+      "command": "handoffstone-mcp",
+      "env": {
+        "HANDOFFSTONE_HOME": "/absolute/path/to/private/handoffstone-store",
+        "HANDOFFSTONE_ALLOWED_REPO_ROOT": "/absolute/path/to/your/repos"
+      }
     }
   }
 }
 ```
 
-Key tools exposed:
+If the host cannot find `handoffstone-mcp` on its `PATH`, use the absolute path
+to the script in the environment where you installed it.
 
-- `context_checkpoint`: Attaches verified decisions and working state to the current Git commit/branch.
-- `context_resume`: Restores active decisions, constraints, and tasks, verifying Git worktree freshness.
-- `context_handoff`: Validates and exports a clean context package for the receiver agent.
+- `context_checkpoint` (writes): stores a checkpoint and optional decisions,
+  tied to the Git repository root, branch, commit, index, tracked changes and
+  untracked file contents.
+- `context_resume` (read-only): returns context only when the project scope and
+  Git state match. A changed worktree is reported as stale.
+- `context_handoff` (writes): saves a validated context package for a target
+  agent.
 
+Limits: the server does not authenticate the MCP client and does not lock the
+store across processes, so run only one writer per store. Evidence locators
+show where a claim points; they do not prove the claim is true. Details are in
+[docs/MCP.md](docs/MCP.md).
 
-See [docs/MCP.md](docs/MCP.md) for configuration examples and security boundaries.
+## Tests
 
-## Benchmark — and the result we lose
+These are the checks CI runs on Python 3.10–3.14 (see
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 
-A reproducible, offline benchmark (`bench_handoffstone.py`) compares the structured
-handoff against the baseline it must beat: a **history-aware chat summary**.
-Every method is greedily filled to the *same* token budget across five seeds.
+```bash
+python test_handoffstone.py                    # core library
+python -B -m unittest -v test_reliability      # P0 reliability regressions
+python test_storage_security.py                # storage security regressions
+python test_cross_client_fidelity.py           # cross-client transport fidelity
+python test_mcp_bridge.py                      # MCP protocol and core integration
+python test_mcp_protocol_unit.py               # MCP in-process protocol unit tests
+python test_bench_handoffstone.py              # benchmark and negative controls
+python handoffstone.py                         # built-in smoke test
+python scripts/maintainer_pr_checklist.py --check   # stdlib-only imports, deps, negative controls
+```
 
-`critical_fact_preservation` (mean over seeds; higher is better) — the `ts_*`
-rows are full JSON, the `ts_*_wire` rows use the compact wire encoding:
+Two checks need extra setup:
+
+- `python test_schema_contract.py` needs the optional `jsonschema` package
+  (`pip install -e '.[dev]'`).
+- `python test_mcp_packaged_entrypoint.py` checks an **installed** wheel. It
+  looks for the `handoffstone-mcp` script in the active environment, so build
+  and install the wheel first (`python -m build`, then
+  `pip install dist/*.whl`).
+
+## Benchmark
+
+`bench_handoffstone.py` is an offline benchmark that compares the structured
+handoff with a history-aware chat summary. Every method is filled to the same
+token budget and averaged over five seeds.
+
+`critical_fact_preservation` (higher is better). These numbers were recorded
+for v0.1.0a3; re-run the benchmark to reproduce them:
 
 | method | 1000 | 2000 | 4000 | 8000 | 16000 |
 | --- | --- | --- | --- | --- | --- |
-| `ts_compact` (full JSON, before) | 0.34 | 0.53 | 0.64 | 0.86 | 0.99 |
-| **`ts_compact_wire` (after)** | 0.47 | **0.73** | **0.96** | **0.99** | **0.99** |
+| `ts_compact` (full JSON) | 0.34 | 0.53 | 0.64 | 0.86 | 0.99 |
+| `ts_compact_wire` | 0.47 | 0.73 | 0.96 | 0.99 | 0.99 |
 | `ts_audit_wire` | 0.21 | 0.48 | 0.87 | 1.00 | 1.00 |
 | `ts_current_wire` | 0.38 | 0.51 | 0.83 | 0.84 | 0.84 |
 | `sum_terse` | 0.43 | 0.43 | 0.43 | 0.43 | 0.43 |
 | `sum_verbose` | 0.45 | 0.57 | 0.57 | 0.57 | 0.57 |
-| `sum_history` (strong baseline) | 0.47 | 0.71 | 0.71 | 0.71 | 0.71 |
+| `sum_history` (strongest baseline) | 0.47 | 0.71 | 0.71 | 0.71 | 0.71 |
+
+What the numbers show:
+
+- **From 2,000 tokens up, the structured wire format scores higher.** At 2k the
+  margin is small (0.73 vs 0.71). It widens at 4k and above (0.96 vs 0.71).
+  The 2k result depends on fitting constraints before decisions, a change made
+  in v0.1.0a3.
+- **At 1,000 tokens it ties or loses.** `ts_compact_wire` ties the history-aware
+  summary (0.47 vs 0.47). Every other structured variant scores lower than the
+  summary there, because JSON keys and punctuation take tokens that prose does
+  not need.
+- **Both keep change history when there is room.** The summary does it by
+  spending most of its text on history. The structured package also keeps
+  constraints, evidence locators and conflict markers within the same budget.
+- **Encoding size:** the compact wire encoding of the default scenario is about
+  4.3k tokens, compared with about 11.3k for indented JSON.
 
 ```bash
 python3 bench_handoffstone.py                      # equal-budget sweep (default)
@@ -160,80 +211,35 @@ python3 bench_handoffstone.py --profile            # where the tokens go
 python3 bench_handoffstone.py --holdout            # unseen scenario shapes
 ```
 
-**What this honestly says:**
-
-1. **Serialization slimming moved the curve left ~2.6x:** The compact wire
-   encoding costs **4,305 tokens vs 11,339** on the default scenario (×2.63) —
-   by dropping indentation, eliding empty/default fields, and shortening keys.
-2. **Prioritizing constraints closed the 2,000-token deficit:** In `v0.1.0a3`,
-   fitting constraints before decisions restored 100% constraint recall under tight
-   budgets, lifting the 2k score from 0.65 to **0.73** and beating the rival summary
-   baseline (0.71). At 4k tokens and up, structured wire decisively dominates (0.96 vs 0.71).
-   See [Benchmark Fairness Review](docs/BENCHMARK_FAIRNESS_REVIEW.md) for full token profiles.
-3. **Change history is preserved by both — the advantage is cost, not
-   exclusivity:** A *history-aware* summary (`sum_history`) also reaches 1.00
-   when given sufficient budget, because it spends its whole text restating history.
-   The defensible difference is that the structured handoff preserves history *and*
-   structured constraints and decisions at the same budget — and when tokens get extremely
-   scarce, the chat summary drops change history entirely while `handoffstone` keeps it.
-4. **Where the structured format still loses:** Under extreme starvation (1,000 tokens),
-   natural language prose summaries tie with the wire format (0.47 vs 0.47) because
-   JSON framing overhead (syntax punctuation and keys) consumes unavoidable token bytes.
-
-**Held-out shapes** (12/6/3 and 28/14/8 decisions/constraints/pending, reported
-separately, never merged): `ts_compact_wire` reaches 0.99 and 0.78 at 4,000
-tokens respectively, versus 0.71 for the summary.
-
-## Compact wire format
-
-`to_json()`/`to_dict()` is the canonical, readable, schema-anchored export and
-does **not** change. The compact wire format (`to_wire_json()` /
-`ContextPackage.from_wire_json()`) is a transport encoding of the same
-information: no indentation, empty/default fields elided, keys shortened.
-Decoding is backward-compatible (legacy full JSON still loads) and validated:
-round-trips are byte-deterministic, malformed/unknown-version input is rejected,
-and per-record ids, verification status, supersession links, and evidence
-provenance all survive. See `test_handoffstone.py` for the round-trip, negative,
-and cross-project-leakage tests.
-
-## Why not an existing tool?
-
-The feature list is not the moat — supersession, evidence, and decision history
-exist elsewhere. The bet here is the *combination*: **local-first, no API keys,
-zero runtime dependencies, portable open JSON/Markdown, and an honest published benchmark**
-that documents where this approach wins and where it loses.
+Method and caveats are in the
+[benchmark fairness review](docs/BENCHMARK_FAIRNESS_REVIEW.md). Note that its
+per-axis tables come from before the v0.1.0a3 constraint-ordering change.
 
 ## Status
 
-`v0.1.0a3` — public alpha.
-- **Core Library:** 92% test coverage, stdlib-only, zero dependencies.
-- **MCP Adapter:** `handoffstone-mcp` with automated end-to-end stdio host lifecycle tests (`test_mcp_packaged_entrypoint.py`) and protocol unit tests (`test_mcp_protocol_unit.py`).
-- **Token Efficiency:** Surpasses the history-aware chat summary baseline at 2,000 tokens and above.
-- **Cross-Client Trials:** Cursor Composer → Codex CLI and automated MCP stdio lifecycle pass; live model-turn trials tracked in [issue #1](https://github.com/yunusarda-sudo/handoffstone/issues/1).
-- **CI / Quality Gate:** 157 automated tests across Python 3.10, 3.11, 3.12, 3.13, and 3.14 with AST import isolation and negative controls preservation.
+`v0.1.0a3`, public alpha. APIs and the on-disk format may still change.
+Automated tests cover the MCP stdio lifecycle. One manual cross-client trial,
+Cursor Composer → Codex CLI, has been recorded in
+[docs/cross-client-trial-results.md](docs/cross-client-trial-results.md); the
+Claude Code leg has not been run yet.
+Live model-to-model trials are tracked in
+[issue #1](https://github.com/yunusarda-sudo/handoffstone/issues/1).
 
-### Reliability boundaries
+Reliability guarantees, the exception API and compatibility notes are in
+[docs/P0_RELIABILITY.md](docs/P0_RELIABILITY.md).
 
-The P0 hardening keeps JSONL and the existing data formats. Canonical VERIFIED
-records require usable, explicitly attested evidence. Recognized sensitive
-content and unsafe/mismatched scopes are rejected; write failures propagate,
-and corrupted/unavailable stores are distinct from an empty store. Safe legacy
-records remain readable, but previously unsafe inputs intentionally fail closed.
+## Documentation and project files
 
-See [P0 reliability and compatibility](docs/P0_RELIABILITY.md) for the exception
-API and limits. Run `python3 -B -m unittest -v test_reliability` for the
-negative/regression suite.
-
-## Community & Maintainer Guides
-
-- [Contributing](CONTRIBUTING.md) — fork, pull request, and contributor requirements
-- [Documentation Index](docs/README.md) — guide to all architecture docs
-- [Maintainer Playbook](docs/MAINTAINER_PLAYBOOK.md) — PR triage, Codex review, and release flow
-- [Benchmark Review](docs/BENCHMARK_FAIRNESS_REVIEW.md) — token budget analysis and methodology
-- [Security Policy](SECURITY.md) — private vulnerability reporting
-- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Documentation index](docs/README.md)
+- [MCP setup and security boundaries](docs/MCP.md)
+- [P0 reliability and compatibility](docs/P0_RELIABILITY.md)
+- [Benchmark fairness review](docs/BENCHMARK_FAIRNESS_REVIEW.md)
+- [Maintainer playbook](docs/MAINTAINER_PLAYBOOK.md)
 - [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE).
