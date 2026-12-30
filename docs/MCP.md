@@ -6,7 +6,7 @@ hosts; it does not provide a hosted service or product UI. The published
 `0.1.0a1` artifact predates this adapter; `0.1.0a2` is the first release to
 include it.
 
-Install the latest GitHub release or a trusted checkout, then configure the
+Install `handoffstone` from PyPI or a trusted checkout, then configure the
 MCP host to launch `handoffstone-mcp` with these environment variables:
 
 - `HANDOFFSTONE_HOME`: an absolute path to the private local JSONL store.

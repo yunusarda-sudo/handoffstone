@@ -1,7 +1,7 @@
 # handoffstone
 
 [![CI](https://github.com/yunusarda-sudo/handoffstone/actions/workflows/ci.yml/badge.svg)](https://github.com/yunusarda-sudo/handoffstone/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/yunusarda-sudo/handoffstone/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 
 > Portable, verifiable, decision-aware context handoffs for AI agents.
@@ -22,7 +22,7 @@ It ships two things:
   hosts.
 
 The package format is described by a JSON Schema contract at
-[`schema/handoff.schema.json`](schema/handoff.schema.json). Writes go through
+[`schema/handoff.schema.json`](https://github.com/yunusarda-sudo/handoffstone/blob/main/schema/handoff.schema.json). Writes go through
 guards that fail closed:
 
 - `UnsafeContentError`: recognized secrets or sensitive content are rejected.
@@ -36,8 +36,8 @@ under `~/.handoffstone`, or under `$HANDOFFSTONE_HOME` if set.
 ## Install
 
 ```bash
-# A tagged GitHub release (v0.1.0a4 includes the MCP server)
-python -m pip install "git+https://github.com/yunusarda-sudo/handoffstone.git@v0.1.0a4"
+# From PyPI (includes the MCP server)
+python -m pip install handoffstone
 
 # From a clone, with the optional dev extra (jsonschema, used by the schema contract test)
 python -m pip install -e '.[dev]'
@@ -140,12 +140,12 @@ to the script in the environment where you installed it.
 Limits: the server does not authenticate the MCP client and does not lock the
 store across processes, so run only one writer per store. Evidence locators
 show where a claim points; they do not prove the claim is true. Details are in
-[docs/MCP.md](docs/MCP.md).
+[docs/MCP.md](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/MCP.md).
 
 ## Tests
 
 These are the checks CI runs on Python 3.10–3.14 (see
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+[`.github/workflows/ci.yml`](https://github.com/yunusarda-sudo/handoffstone/blob/main/.github/workflows/ci.yml)):
 
 ```bash
 python test_handoffstone.py                    # core library
@@ -212,7 +212,7 @@ python3 bench_handoffstone.py --holdout            # unseen scenario shapes
 ```
 
 Method and caveats are in the
-[benchmark fairness review](docs/BENCHMARK_FAIRNESS_REVIEW.md). Note that its
+[benchmark fairness review](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/BENCHMARK_FAIRNESS_REVIEW.md). Note that its
 per-axis tables come from before the v0.1.0a3 constraint-ordering change.
 
 ## Status
@@ -220,26 +220,26 @@ per-axis tables come from before the v0.1.0a3 constraint-ordering change.
 `v0.1.0a4`, public alpha. APIs and the on-disk format may still change.
 Automated tests cover the MCP stdio lifecycle. One manual cross-client trial,
 Cursor Composer → Codex CLI, has been recorded in
-[docs/cross-client-trial-results.md](docs/cross-client-trial-results.md); the
+[docs/cross-client-trial-results.md](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/cross-client-trial-results.md); the
 Claude Code leg has not been run yet.
 Live model-to-model trials are tracked in
 [issue #1](https://github.com/yunusarda-sudo/handoffstone/issues/1).
 
 Reliability guarantees, the exception API and compatibility notes are in
-[docs/P0_RELIABILITY.md](docs/P0_RELIABILITY.md).
+[docs/P0_RELIABILITY.md](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/P0_RELIABILITY.md).
 
 ## Documentation and project files
 
-- [Documentation index](docs/README.md)
-- [MCP setup and security boundaries](docs/MCP.md)
-- [P0 reliability and compatibility](docs/P0_RELIABILITY.md)
-- [Benchmark fairness review](docs/BENCHMARK_FAIRNESS_REVIEW.md)
-- [Maintainer playbook](docs/MAINTAINER_PLAYBOOK.md)
-- [Changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Documentation index](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/README.md)
+- [MCP setup and security boundaries](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/MCP.md)
+- [P0 reliability and compatibility](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/P0_RELIABILITY.md)
+- [Benchmark fairness review](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/BENCHMARK_FAIRNESS_REVIEW.md)
+- [Maintainer playbook](https://github.com/yunusarda-sudo/handoffstone/blob/main/docs/MAINTAINER_PLAYBOOK.md)
+- [Changelog](https://github.com/yunusarda-sudo/handoffstone/blob/main/CHANGELOG.md)
+- [Contributing](https://github.com/yunusarda-sudo/handoffstone/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/yunusarda-sudo/handoffstone/blob/main/SECURITY.md)
+- [Code of conduct](https://github.com/yunusarda-sudo/handoffstone/blob/main/CODE_OF_CONDUCT.md)
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](https://github.com/yunusarda-sudo/handoffstone/blob/main/LICENSE).
