@@ -83,4 +83,8 @@ files present.
 2. Open a pull request; wait for CI on Python 3.10, 3.11, 3.12, 3.13, and 3.14.
 3. After merge, tag from `main` as `vX.Y.ZaN` (match `pyproject.toml`) and
    publish a GitHub Release whose notes summarize the changelog section.
-4. Do not claim a PyPI package exists until one is actually published.
+   Publishing the release uploads the package to PyPI.
+4. Check that the new version is on
+   [PyPI](https://pypi.org/project/handoffstone/) before announcing it.
+5. Keep links in `README.md` absolute. PyPI shows the same file, and relative
+   links do not work there.
