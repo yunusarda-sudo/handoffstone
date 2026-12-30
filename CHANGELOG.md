@@ -9,6 +9,7 @@ and this project follows [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ### Changed
 
+- `context_checkpoint` advertises snapshot fields, decision requirements and evidence kinds and limits in its MCP input schema (#31).
 - `README.md` and `docs/MCP.md` install the package from PyPI, and README links are absolute so that they also work on the PyPI project page.
 
 ### Fixed
