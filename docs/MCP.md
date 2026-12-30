@@ -48,3 +48,10 @@ using it in an automated or shared environment.
 Run `python test_mcp_bridge.py` for protocol, validation, and persistence checks.
 The CI package smoke test installs the wheel and invokes the generated command
 from a directory outside the source checkout.
+
+Common failures return stable errors instead of generic ones: a `repo_path`
+that does not exist returns `repo_path_not_found`, a repository on a detached
+HEAD returns `detached_head`, and a request line larger than 2 MB returns a
+JSON-RPC error with `id` set to `null` and message `Request too large` (code
+`-32600`). Error payloads never echo paths or request contents, and the server
+keeps running after each failure.

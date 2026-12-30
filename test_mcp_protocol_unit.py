@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -277,6 +278,70 @@ class McpProtocolUnitTests(unittest.TestCase):
                     os.environ["HANDOFFSTONE_ALLOWED_REPO_ROOT"] = old_root
                 else:
                     os.environ.pop("HANDOFFSTONE_ALLOWED_REPO_ROOT", None)
+
+    def test_missing_repo_path_returns_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            store = Path(tmp) / "store"
+            missing = root / "does-not-exist"
+            with mock.patch.dict(os.environ, {
+                    "HANDOFFSTONE_HOME": str(store),
+                    "HANDOFFSTONE_ALLOWED_REPO_ROOT": str(root)}), \
+                    mock.patch.object(hs, "HANDOFFSTONE_DIR", store):
+                res = mcp._reply({
+                    "jsonrpc": "2.0", "id": 20, "method": "tools/call",
+                    "params": {"name": "context_resume", "arguments": {
+                        "project_scope": "demo", "repo_path": str(missing)}}})
+                # The server keeps running after the failure.
+                ping = mcp._reply({"jsonrpc": "2.0", "id": 21, "method": "ping"})
+            self.assertTrue(res["result"]["isError"])
+            text = res["result"]["content"][0]["text"]
+            self.assertEqual(json.loads(text), {"error": {"code": "repo_path_not_found"}})
+            self.assertNotIn("does-not-exist", text)
+            self.assertEqual(ping, {"jsonrpc": "2.0", "id": 21, "result": {}})
+
+    def test_detached_head_returns_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            for cmd in (["init", "-q", "-b", "main"],
+                        ["config", "user.name", "Tester"],
+                        ["config", "user.email", "tester@example.com"],
+                        ["commit", "-q", "--allow-empty", "-m", "init"],
+                        ["checkout", "-q", "--detach"]):
+                subprocess.run(["git", *cmd], cwd=root, check=True, capture_output=True)
+            store = Path(tmp) / "store"
+            with mock.patch.dict(os.environ, {
+                    "HANDOFFSTONE_HOME": str(store),
+                    "HANDOFFSTONE_ALLOWED_REPO_ROOT": str(root)}), \
+                    mock.patch.object(hs, "HANDOFFSTONE_DIR", store):
+                res = mcp._reply({
+                    "jsonrpc": "2.0", "id": 22, "method": "tools/call",
+                    "params": {"name": "context_resume", "arguments": {
+                        "project_scope": "demo", "repo_path": str(root)}}})
+                ping = mcp._reply({"jsonrpc": "2.0", "id": 23, "method": "ping"})
+            self.assertTrue(res["result"]["isError"])
+            text = res["result"]["content"][0]["text"]
+            self.assertEqual(json.loads(text), {"error": {"code": "detached_head"}})
+            self.assertNotIn(str(root), text)
+            self.assertEqual(ping, {"jsonrpc": "2.0", "id": 23, "result": {}})
+
+    def test_oversized_request_gets_jsonrpc_error_and_server_continues(self):
+        huge = (b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"padding":"'
+                + b"x" * (mcp.MAX_LINE + 64) + b'"}}\n')
+        ping = b'{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+        cp = subprocess.run(
+            [sys.executable, str(Path(mcp.__file__))], input=huge + ping,
+            capture_output=True, timeout=30, check=False)
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        lines = [json.loads(line) for line in cp.stdout.splitlines() if line.strip()]
+        self.assertEqual(lines, [
+            {"jsonrpc": "2.0", "id": None,
+             "error": {"code": -32600, "message": "Request too large"}},
+            {"jsonrpc": "2.0", "id": 2, "result": {}},
+        ])
+        self.assertNotIn(b"xxxx", cp.stdout)
 
 
 class CheckpointInputTests(unittest.TestCase):

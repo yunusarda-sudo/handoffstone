@@ -173,13 +173,21 @@ def _repo(path: Any) -> dict:
     if not isinstance(path, str) or not path.strip():
         raise ToolFault("repo_path_required")
     allowed = Path(os.environ["HANDOFFSTONE_ALLOWED_REPO_ROOT"]).resolve(strict=True)
-    p = Path(path).resolve(strict=True)
+    try:
+        p = Path(path).resolve(strict=True)
+    except OSError:
+        raise ToolFault("repo_path_not_found") from None
     if not p.is_relative_to(allowed):
         raise ToolFault("repo_outside_allowed_root")
     root = Path(_git(p, "rev-parse", "--show-toplevel")).resolve(strict=True)
     if not root.is_relative_to(allowed):
         raise ToolFault("git_root_outside_allowed_root")
-    branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    try:
+        branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    except ToolFault as exc:
+        if exc.code == "git_probe_failed":
+            raise ToolFault("detached_head") from None
+        raise
     head = _git(root, "rev-parse", "HEAD")
     dirty = _worktree_digest(root, branch, head)
     return {"root": str(root), "branch": branch, "head": head, "dirty_digest": dirty}
@@ -610,20 +618,23 @@ def main() -> None:
     # stdout is exclusively for JSON-RPC messages, never debug prints.
     for raw in sys.stdin.buffer:
         if len(raw) > MAX_LINE:
-            continue  # refuse oversized requests without echoing contents
-        try:
-            req = json.loads(raw)
-            if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
-                reply = {"jsonrpc": "2.0", "id": None, "error": {
-                    "code": -32600, "message": "Invalid Request"}}
-            else:
-                reply = _reply(req)
-        except (UnicodeDecodeError, json.JSONDecodeError):
+            # Refuse oversized requests without echoing their contents.
             reply = {"jsonrpc": "2.0", "id": None, "error": {
-                "code": -32700, "message": "Parse error"}}
-        except ToolFault:
-            reply = {"jsonrpc": "2.0", "id": req.get("id") if isinstance(req, dict) else None,
-                     "error": {"code": -32600, "message": "Invalid Request"}}
+                "code": -32600, "message": "Request too large"}}
+        else:
+            try:
+                req = json.loads(raw)
+                if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
+                    reply = {"jsonrpc": "2.0", "id": None, "error": {
+                        "code": -32600, "message": "Invalid Request"}}
+                else:
+                    reply = _reply(req)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                reply = {"jsonrpc": "2.0", "id": None, "error": {
+                    "code": -32700, "message": "Parse error"}}
+            except ToolFault:
+                reply = {"jsonrpc": "2.0", "id": req.get("id") if isinstance(req, dict) else None,
+                         "error": {"code": -32600, "message": "Invalid Request"}}
         if reply is not None:
             sys.stdout.write(json.dumps(reply, ensure_ascii=False, separators=(",", ":")) + "\n")
             sys.stdout.flush()
