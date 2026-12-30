@@ -297,6 +297,19 @@ class McpProtocolUnitTests(unittest.TestCase):
 class CheckpointInputTests(unittest.TestCase):
     """context_checkpoint must store what it is sent, or refuse the call."""
 
+    def test_outside_root_has_same_error_for_existing_and_missing_paths(self):
+        outside = self.repo.parent / "private-outside"
+        outside.mkdir()
+        for path in (outside, outside / "missing", self.repo / ".." / "absent-sibling"):
+            with self.subTest(path=path):
+                reply = mcp._reply({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                    "params": {"name": "context_resume", "arguments": {
+                                        "project_scope": "demo", "repo_path": str(path)}}})
+                self.assertTrue(reply["result"]["isError"])
+                self.assertEqual(json.loads(reply["result"]["content"][0]["text"]),
+                                 {"error": {"code": "repo_outside_allowed_root"}})
+                self.assertNotIn(str(path), json.dumps(reply))
+
     def test_missing_repository_has_stable_error_and_server_recovers(self):
         missing = self.repo / "private-missing-path"
         reply = mcp._reply({"jsonrpc": "2.0", "id": 1, "method": "tools/call",

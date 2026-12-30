@@ -173,8 +173,11 @@ def _repo(path: Any) -> dict:
     if not isinstance(path, str) or not path.strip():
         raise ToolFault("repo_path_required")
     allowed = Path(os.environ["HANDOFFSTONE_ALLOWED_REPO_ROOT"]).resolve(strict=True)
+    candidate = Path(path).resolve(strict=False)
+    if not candidate.is_relative_to(allowed):
+        raise ToolFault("repo_outside_allowed_root")
     try:
-        p = Path(path).resolve(strict=True)
+        p = candidate.resolve(strict=True)
     except FileNotFoundError:
         raise ToolFault("repo_path_not_found") from None
     if not p.is_relative_to(allowed):
