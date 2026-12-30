@@ -1191,18 +1191,19 @@ def fit_package_to_budget(package: "ContextPackage", max_tokens: int,
 
 
 # Security: Secret/PII filtering
-SECRET_PATTERNS = [
-    re.compile(r'''(?ix)\b(?:api[_-]?key|client[_-]?secret|secret|password|access[_-]?token|refresh[_-]?token|token|auth[_-]?key)\s*[:=]\s*(?!\[REDACTED\])(?:"[^"\n]+"|'[^'\n]+'|[^\s,;]+)'''),
-    re.compile(r"(?i)bearer\s+(?!\[REDACTED\])[^\s,;]+"),
-    re.compile(r"sk-[\w\-]{20,}"),  # OpenAI-style keys
-    re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),  # GitHub tokens
-    re.compile(r"glpat-[\w\-]{20,}"),  # GitLab tokens
-    re.compile(r"aws_[a-z]+_key\s*[:=]\s*[\w\/+]{20,}"),
-    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
-    re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )?PRIVATE KEY-----"),
-    re.compile(r"\b\d{4}[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b"),  # Credit card-ish
-    re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b"),  # Emails
+NAMED_SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("credential_assignment", re.compile(r'''(?ix)\b(?:api[_-]?key|client[_-]?secret|secret|password|access[_-]?token|refresh[_-]?token|token|auth[_-]?key)\s*[:=]\s*(?!\[REDACTED\])(?:"[^"\n]+"|'[^'\n]+'|[^\s,;]+)''')),
+    ("bearer_token", re.compile(r"(?i)bearer\s+(?!\[REDACTED\])[^\s,;]+")),
+    ("openai_api_key", re.compile(r"sk-[\w\-]{20,}")),  # OpenAI-style keys
+    ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}")),  # GitHub tokens
+    ("gitlab_token", re.compile(r"glpat-[\w\-]{20,}")),  # GitLab tokens
+    ("aws_key_assignment", re.compile(r"aws_[a-z]+_key\s*[:=]\s*[\w\/+]{20,}")),
+    ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
+    ("private_key", re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )?PRIVATE KEY-----")),
+    ("credit_card", re.compile(r"\b\d{4}[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b")),  # Credit card-ish
+    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b")),  # Emails
 ]
+SECRET_PATTERNS = [pattern for _, pattern in NAMED_SECRET_PATTERNS]
 
 
 def sanitize_for_transfer(text: str) -> str:
@@ -1211,6 +1212,15 @@ def sanitize_for_transfer(text: str) -> str:
     for pattern in SECRET_PATTERNS:
         result = pattern.sub("[REDACTED]", result)
     return result
+
+
+def detect_secret_rules(text: str) -> list[str]:
+    """Return rule names that matched potential secrets in text, without matched values."""
+    matched: list[str] = []
+    for name, pattern in NAMED_SECRET_PATTERNS:
+        if pattern.search(text):
+            matched.append(name)
+    return matched
 
 
 def detect_secrets(text: str) -> list[str]:

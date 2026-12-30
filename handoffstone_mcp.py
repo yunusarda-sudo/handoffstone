@@ -37,8 +37,9 @@ def _server_version() -> str:
 
 
 class ToolFault(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, details: dict[str, Any] | None = None):
         self.code = code
+        self.details = details or {}
         super().__init__(code)
 
 
@@ -194,19 +195,25 @@ def _string(obj: dict, field: str, required: bool = True) -> str:
     return v
 
 
-def _guard_data(obj: Any) -> None:
+def _guard_data(obj: Any, path: str = "") -> None:
     # Scan every string, including dict keys; P0 core must also enforce its
     # central secret rejection at persistence. Regex scans are not infallible.
     if isinstance(obj, str):
+        rules = hs.detect_secret_rules(obj) if hasattr(hs, "detect_secret_rules") else []
+        if rules:
+            raise ToolFault("unsafe_content_rejected", {"rule": rules[0], "field": path or "<root>"})
         if hs.detect_secrets(obj):
-            raise ToolFault("unsafe_content_rejected")
+            raise ToolFault("unsafe_content_rejected", {"rule": "secret", "field": path or "<root>"})
     elif isinstance(obj, dict):
         for k, v in obj.items():
-            _guard_data(k)
-            _guard_data(v)
+            key_check_path = f"{path}.<key>" if path else "<key>"
+            _guard_data(k, key_check_path)
+            field_path = f"{path}.{k}" if path else str(k)
+            _guard_data(v, field_path)
     elif isinstance(obj, (list, tuple)):
-        for v in obj:
-            _guard_data(v)
+        for i, v in enumerate(obj):
+            item_path = f"{path}[{i}]" if path else f"[{i}]"
+            _guard_data(v, item_path)
 
 
 def _evidence(items: Any, repo: dict) -> list:
@@ -589,7 +596,7 @@ def _reply(req: dict) -> dict | None:
         out = {"result": result}
         failed = False
     except ToolFault as exc:
-        out = {"error": {"code": exc.code}}
+        out = {"error": {"code": exc.code, **exc.details}}
         failed = True
     except Exception as exc:
         # Stable error taxonomy; never print user text, credentials or tracebacks.
