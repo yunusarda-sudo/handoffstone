@@ -162,6 +162,29 @@ class BridgeContract(unittest.TestCase):
         args.update(kw)
         return self.call("context_checkpoint",args)
 
+    def test_checkpoint_built_from_advertised_required_fields_is_accepted(self):
+        from handoffstone_mcp import TOOLS
+        schema = next(t["inputSchema"] for t in TOOLS if t["name"] == "context_checkpoint")
+        props = schema["properties"]
+        samples = {"project_scope": "p1", "repo_path": str(self.repo),
+                   "agent": "schema-client", "label": "checkpoint"}
+        samples["snapshot"] = {key: "Continue the fixture task"
+                               for key in props["snapshot"]["required"]}
+        samples["snapshot"]["custom_state"] = {"phase": "testing"}
+        args = {key: samples[key] for key in schema["required"]}
+        decision_schema = props["decisions"]["items"]["anyOf"][0]
+        args["decisions"] = [{key: "Keep fixture data local" for key in decision_schema["required"]}]
+        evidence_schema = props["evidence"]["items"]
+        evidence = {"kind": "memory", "locator": "fixture-observation"}
+        args["evidence"] = [{key: evidence[key] for key in evidence_schema["required"]}]
+        for encoded in (False, True):
+            with self.subTest(encoded_decision=encoded):
+                if encoded:
+                    args["decisions"] = [json.dumps(args["decisions"][0])]
+                error, result = self.call("context_checkpoint", args)
+                self.assertFalse(error, result)
+                self.assertTrue(result["written"])
+
     def resume(self, **kw):
         args={"project_scope":"p1", "repo_path":str(self.repo)}
         args.update(kw)
