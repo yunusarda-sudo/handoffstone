@@ -11,6 +11,11 @@ and this project follows [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 - `README.md` and `docs/MCP.md` install the package from PyPI, and README links are absolute so that they also work on the PyPI project page.
 
+### Fixed
+
+- MCP reports missing repository paths and detached HEAD with stable error codes,
+  and answers oversized requests instead of leaving clients waiting (#33).
+
 ## [0.1.0a4] - 2026-12-30
 
 Fifth public alpha. The MCP adapter now stores the alternatives rejected in a decision and refuses input it would otherwise drop.

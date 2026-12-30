@@ -173,13 +173,18 @@ def _repo(path: Any) -> dict:
     if not isinstance(path, str) or not path.strip():
         raise ToolFault("repo_path_required")
     allowed = Path(os.environ["HANDOFFSTONE_ALLOWED_REPO_ROOT"]).resolve(strict=True)
-    p = Path(path).resolve(strict=True)
+    try:
+        p = Path(path).resolve(strict=True)
+    except FileNotFoundError:
+        raise ToolFault("repo_path_not_found") from None
     if not p.is_relative_to(allowed):
         raise ToolFault("repo_outside_allowed_root")
     root = Path(_git(p, "rev-parse", "--show-toplevel")).resolve(strict=True)
     if not root.is_relative_to(allowed):
         raise ToolFault("git_root_outside_allowed_root")
-    branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    if branch == "HEAD":
+        raise ToolFault("repo_detached_head")
     head = _git(root, "rev-parse", "HEAD")
     dirty = _worktree_digest(root, branch, head)
     return {"root": str(root), "branch": branch, "head": head, "dirty_digest": dirty}
@@ -610,7 +615,10 @@ def main() -> None:
     # stdout is exclusively for JSON-RPC messages, never debug prints.
     for raw in sys.stdin.buffer:
         if len(raw) > MAX_LINE:
-            continue  # refuse oversized requests without echoing contents
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {
+                "code": -32600, "message": "Request too large"}}, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+            continue
         try:
             req = json.loads(raw)
             if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
