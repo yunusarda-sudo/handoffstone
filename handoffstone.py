@@ -1204,6 +1204,27 @@ SECRET_PATTERNS = [
     re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b"),  # Emails
 ]
 
+SECRET_RULE_NAMES = [
+    "credential_assignment",
+    "bearer_token",
+    "openai_key",
+    "github_token",
+    "gitlab_token",
+    "aws_key",
+    "aws_access_key_id",
+    "private_key",
+    "credit_card",
+    "email",
+]
+
+
+def detect_secret_rule(text: str) -> str | None:
+    """Name of the first secret rule that matches text, never the text."""
+    for pattern, rule in zip(SECRET_PATTERNS, SECRET_RULE_NAMES):
+        if pattern.search(text):
+            return rule
+    return None
+
 
 def sanitize_for_transfer(text: str) -> str:
     """Remove secrets and PII from text before cross-client transfer."""

@@ -46,6 +46,9 @@ store concurrently. These limits are explicit and should be considered before
 using it in an automated or shared environment.
 
 Tool errors use stable codes without echoing repository paths or request contents:
+`unsafe_content_rejected` also includes `rule` (the kind of check that matched, for
+example `email` or `bearer_token`) and `field` (the dotted path of the rejected value,
+for example `snapshot.active_task`); the matched text is never included;
 `repo_path_not_found` means the requested repository path does not exist;
 `repo_detached_head` means it has no checked-out branch. Check out a branch before
 retrying. Requests larger than 2 MB receive a JSON-RPC `-32600` error with

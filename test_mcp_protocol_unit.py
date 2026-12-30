@@ -390,8 +390,62 @@ class CheckpointInputTests(unittest.TestCase):
                 self.assert_refused(self.checkpoint({"alternatives": bad}), code)
 
     def test_secret_in_alternative_is_refused(self):
-        self.assert_refused(self.checkpoint({"alternatives": [
-            {"option": "x", "reason_rejected": "sk-" + "a" * 30}]}), "unsafe_content_rejected")
+        secret = "sk-" + "a" * 30
+        result = self.checkpoint({"alternatives": [
+            {"option": "x", "reason_rejected": secret}]})
+        self.assertEqual(result, {"error": {
+            "code": "unsafe_content_rejected", "rule": "openai_key",
+            "field": "decisions[0].alternatives[0].reason_rejected"}})
+        self.assertFalse(self.store.exists(), "nothing may be written")
+        self.assertNotIn(secret, json.dumps(result))
+
+    def test_unsafe_content_error_names_rule_and_field_without_the_text(self):
+        cases = [
+            ({"snapshot": {"active_task": "Clone with git@github.com:org/repo.git",
+                           "next_action": "n"}},
+             "email", "snapshot.active_task", "git@github.com:org/repo.git"),
+            ({"snapshot": {"active_task": "t",
+                           "next_action": "Session token: expires after 30 minutes"}},
+             "credential_assignment", "snapshot.next_action", "Session token: expires"),
+            ({"snapshot": {"active_task": "Password: hash with argon2id",
+                           "next_action": "n"}},
+             "credential_assignment", "snapshot.active_task", "Password: hash"),
+            ({"snapshot": {"active_task": "Use bearer tokens in the header",
+                           "next_action": "n"}},
+             "bearer_token", "snapshot.active_task", "bearer tokens"),
+            ({"snapshot": {"active_task": "t", "next_action": "n",
+                           "progress": {"notes": "contact user@example.com"}}},
+             "email", "snapshot.progress.notes", "user@example.com"),
+            ({"snapshot": {"active_task": "t", "next_action": "n",
+                           "progress": {"password": "hunter2"}}},
+             "sensitive_key", "snapshot.progress.password", "hunter2"),
+        ]
+        for extra, rule, field, secret in cases:
+            with self.subTest(field=field):
+                result = self.call("context_checkpoint", agent="a", label="l", **extra)
+                self.assertEqual(result, {"error": {
+                    "code": "unsafe_content_rejected", "rule": rule, "field": field}})
+                self.assertNotIn(secret, json.dumps(result))
+                self.assertFalse(self.store.exists(), "nothing may be written")
+
+    def test_secret_rule_names_match_every_pattern(self):
+        self.assertEqual(len(hs.SECRET_PATTERNS), len(hs.SECRET_RULE_NAMES))
+        samples = [
+            ("password: x", "credential_assignment"),
+            ("Bearer abc", "bearer_token"),
+            ("sk-" + "a" * 30, "openai_key"),
+            ("ghp_" + "a" * 30, "github_token"),
+            ("glpat-" + "a" * 30, "gitlab_token"),
+            ("aws_secret_key = " + "a" * 20, "aws_key"),
+            ("AKIA" + "A" * 16, "aws_access_key_id"),
+            ("-----BEGIN PRIVATE KEY-----\nSYNTHETIC\n-----END PRIVATE KEY-----", "private_key"),
+            ("4111 1111 1111 1111", "credit_card"),
+            ("a@b.co", "email"),
+        ]
+        for text, rule in samples:
+            with self.subTest(rule=rule):
+                self.assertEqual(hs.detect_secret_rule(text), rule)
+                self.assertIsNone(hs.detect_secret_rule("plain text"))
 
     def test_unknown_input_is_refused(self):
         self.assert_refused(self.checkpoint(constraints=[{"constraint": "x"}]), "unknown_argument")

@@ -37,8 +37,10 @@ def _server_version() -> str:
 
 
 class ToolFault(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, rule: str | None = None, field: str | None = None):
         self.code = code
+        self.rule = rule
+        self.field = field
         super().__init__(code)
 
 
@@ -202,19 +204,27 @@ def _string(obj: dict, field: str, required: bool = True) -> str:
     return v
 
 
-def _guard_data(obj: Any) -> None:
+def _guard_data(obj: Any, field: str = "") -> None:
     # Scan every string, including dict keys; P0 core must also enforce its
     # central secret rejection at persistence. Regex scans are not infallible.
+    # The error names the rule and field path, never the matched text.
     if isinstance(obj, str):
         if hs.detect_secrets(obj):
-            raise ToolFault("unsafe_content_rejected")
+            detector = getattr(hs, "detect_secret_rule", None)
+            rule = detector(obj) if detector is not None else None
+            raise ToolFault("unsafe_content_rejected", rule or "secret", field or "(root)")
     elif isinstance(obj, dict):
+        sensitive = getattr(hs, "_SENSITIVE_KEYS", set())
         for k, v in obj.items():
-            _guard_data(k)
-            _guard_data(v)
+            child = f"{field}.{k}" if field else str(k)
+            _guard_data(k, child)
+            if (isinstance(k, str) and re.sub(r"[-_\s]", "", k).lower() in sensitive
+                    and v not in (None, "", "[REDACTED]")):
+                raise ToolFault("unsafe_content_rejected", "sensitive_key", child)
+            _guard_data(v, child)
     elif isinstance(obj, (list, tuple)):
-        for v in obj:
-            _guard_data(v)
+        for i, v in enumerate(obj):
+            _guard_data(v, f"{field}[{i}]" if field else f"[{i}]")
 
 
 def _evidence(items: Any, repo: dict) -> list:
@@ -597,7 +607,12 @@ def _reply(req: dict) -> dict | None:
         out = {"result": result}
         failed = False
     except ToolFault as exc:
-        out = {"error": {"code": exc.code}}
+        error = {"code": exc.code}
+        if exc.rule:
+            error["rule"] = exc.rule
+        if exc.field:
+            error["field"] = exc.field
+        out = {"error": error}
         failed = True
     except Exception as exc:
         # Stable error taxonomy; never print user text, credentials or tracebacks.
