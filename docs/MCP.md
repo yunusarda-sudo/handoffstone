@@ -6,7 +6,7 @@ hosts; it does not provide a hosted service or product UI. The published
 `0.1.0a1` artifact predates this adapter; `0.1.0a2` is the first release to
 include it.
 
-Install the `v0.1.0a2` GitHub release or a trusted checkout, then configure the
+Install the latest GitHub release or a trusted checkout, then configure the
 MCP host to launch `handoffstone-mcp` with these environment variables:
 
 - `HANDOFFSTONE_HOME`: an absolute path to the private local JSONL store.
@@ -21,6 +21,13 @@ project context. The resume tool reads context only from the matching project
 scope and Git root/branch/commit. Its worktree identity includes the index,
 tracked changes, and untracked file contents; a changed worktree is reported as
 stale even when Git's status summary stays the same.
+
+Each decision in `context_checkpoint` needs `title`, `decision` and `rationale`.
+It may also have `status`, `supersedes` and `alternatives`: up to 20 rejected
+options, each with an `option` and an optional `reason_rejected`. The tools
+refuse input they would not store, and nothing is written: an argument that is
+not in the tool schema returns `unknown_argument`, and any other decision field
+returns `unknown_decision_field`.
 
 Checkpoint batches use a unique private temporary file, sync its contents, and
 atomically replace the scope store. On systems that support directory syncing,

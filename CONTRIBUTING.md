@@ -23,7 +23,7 @@ open design questions.
 
 ```bash
 python3 -m pip install -e '.[dev]'     # jsonschema for the schema contract
-python3 test_handoffstone.py           # core: expects 41 passing
+python3 test_handoffstone.py           # core: expects 43 passing
 python3 test_storage_security.py       # local store hardening
 python3 test_cross_client_fidelity.py  # producer/consumer transport gate
 python3 test_mcp_bridge.py             # MCP protocol and core integration

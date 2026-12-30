@@ -7,6 +7,15 @@ and this project follows [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+## [0.1.0a4] - 2026-12-30
+
+Fifth public alpha. The MCP adapter now stores the alternatives rejected in a decision and refuses input it would otherwise drop.
+
+### Fixed
+
+- `context_checkpoint` stores each decision's `alternatives`. Before, it dropped them and still reported `"written": true` (#28).
+- MCP tools refuse arguments that are not in their schema (`unknown_argument`) and decision fields they do not store (`unknown_decision_field`). **Clients that sent extra fields now get an error instead of a silent loss** (#28).
+
 ### Changed
 
 - Refreshed `README.md` documentation: updated status to v0.1.0a3, detailed the 2k token deficit resolution via constraint prioritization, added Python API lifecycle examples, expanded MCP integration documentation, and linked maintainer playbook and benchmark fairness reviews.
@@ -106,3 +115,4 @@ First public alpha. Portable, stdlib-only context handoffs for AI agents.
 [0.1.0a1]: https://github.com/yunusarda-sudo/handoffstone/releases/tag/v0.1.0a1
 [0.1.0a2]: https://github.com/yunusarda-sudo/handoffstone/releases/tag/v0.1.0a2
 [0.1.0a3]: https://github.com/yunusarda-sudo/handoffstone/releases/tag/v0.1.0a3
+[0.1.0a4]: https://github.com/yunusarda-sudo/handoffstone/releases/tag/v0.1.0a4

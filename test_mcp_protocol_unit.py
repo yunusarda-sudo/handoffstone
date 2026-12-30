@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import handoffstone as hs
 import handoffstone_mcp as mcp
@@ -276,6 +277,74 @@ class McpProtocolUnitTests(unittest.TestCase):
                     os.environ["HANDOFFSTONE_ALLOWED_REPO_ROOT"] = old_root
                 else:
                     os.environ.pop("HANDOFFSTONE_ALLOWED_REPO_ROOT", None)
+
+
+class CheckpointInputTests(unittest.TestCase):
+    """context_checkpoint must store what it is sent, or refuse the call."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "repo"
+        self.store = Path(tmp.name) / "store"
+        self.repo.mkdir()
+        for cmd in (["init", "-q", "-b", "main"], ["config", "user.name", "Tester"],
+                    ["config", "user.email", "tester@example.com"],
+                    ["commit", "-q", "--allow-empty", "-m", "init"]):
+            subprocess.run(["git", *cmd], cwd=self.repo, check=True, capture_output=True)
+        for patch in (mock.patch.dict(os.environ, {
+                          "HANDOFFSTONE_HOME": str(self.store),
+                          "HANDOFFSTONE_ALLOWED_REPO_ROOT": str(self.repo)}),
+                      mock.patch.object(hs, "HANDOFFSTONE_DIR", self.store)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def call(self, name, **extra):
+        reply = mcp._reply({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": {
+                "project_scope": "demo", "repo_path": str(self.repo), **extra}}})
+        return json.loads(reply["result"]["content"][0]["text"])
+
+    def checkpoint(self, decision=None, **extra):
+        if decision is not None:
+            extra["decisions"] = [{"title": "Store", "decision": "JSONL",
+                                   "rationale": "Simple", **decision}]
+        return self.call("context_checkpoint", agent="a", label="l", snapshot={
+            "active_task": "t", "next_action": "n"}, **extra)
+
+    def assert_refused(self, result, code):
+        self.assertEqual(result, {"error": {"code": code}})
+        self.assertFalse(self.store.exists(), "nothing may be written")
+
+    def test_alternatives_survive_checkpoint_and_resume(self):
+        sent = [{"option": "PostgreSQL", "reason_rejected": "Needs a server"},
+                {"option": "SQLite"}]
+        self.assertTrue(self.checkpoint({"alternatives": sent})["result"]["written"])
+        decision = self.call("context_resume")["result"]["context"]["decisions"][0]
+        self.assertEqual(decision["alternatives"], [
+            {"option": "PostgreSQL", "reason_rejected": "Needs a server"},
+            {"option": "SQLite", "reason_rejected": ""}])
+
+    def test_malformed_alternatives_are_refused(self):
+        cases = [(bad, "invalid_alternatives") for bad in (
+            "PostgreSQL", {"option": "x"}, ["x"], [{"option": "x", "cost": "high"}],
+            [{"option": "x"}] * 21)]
+        cases += [([{}], "invalid_option"), ([{"option": " "}], "invalid_option"),
+                  ([{"option": 1}], "invalid_option"),
+                  ([{"option": "x", "reason_rejected": 1}], "invalid_reason_rejected")]
+        for bad, code in cases:
+            with self.subTest(alternatives=bad):
+                self.assert_refused(self.checkpoint({"alternatives": bad}), code)
+
+    def test_secret_in_alternative_is_refused(self):
+        self.assert_refused(self.checkpoint({"alternatives": [
+            {"option": "x", "reason_rejected": "sk-" + "a" * 30}]}), "unsafe_content_rejected")
+
+    def test_unknown_input_is_refused(self):
+        self.assert_refused(self.checkpoint(constraints=[{"constraint": "x"}]), "unknown_argument")
+        self.assert_refused(self.checkpoint({"tags": ["db"]}), "unknown_decision_field")
+        self.assert_refused(self.call("context_resume", budget=1000), "unknown_argument")
 
 
 if __name__ == "__main__":
