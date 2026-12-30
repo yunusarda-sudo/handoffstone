@@ -28,7 +28,6 @@ class SchemaContractTests(unittest.TestCase):
         validator.validate(encoded)
         invalid_values = [
             ("snapshot", {"active_task": "Test"}),
-            ("snapshot", {"active_task": "Test", "next_action": "Continue", "_handoffstone_repo": {}}),
             ("decisions", [{"title": "Missing other required fields"}]),
             ("decisions", [{**decision, "title": " "}]),
             ("decisions", [{**decision, "title": "x" * 30001}]),

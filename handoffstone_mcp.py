@@ -565,8 +565,7 @@ TOOLS = [
          "snapshot": {"type": "object", "description": "Current task state; custom keys are retained.",
                       "properties": {
                           "active_task": {"type": "string", "description": "Task currently in progress."},
-                          "next_action": {"type": "string", "description": "Next action for the receiving agent."},
-                          "_handoffstone_repo": False},
+                          "next_action": {"type": "string", "description": "Next action for the receiving agent."}},
                       "required": ["active_task", "next_action"], "additionalProperties": True},
          "evidence": {"type": "array", "maxItems": 30,
                       "description": "Evidence references; the server determines verification status.",
