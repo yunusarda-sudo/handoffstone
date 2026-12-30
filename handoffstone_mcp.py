@@ -334,8 +334,11 @@ def _assemble(args: dict):
     budget = args.get("max_tokens", 6000)
     if type(budget) is not int or not 500 <= budget <= 30000:
         raise ToolFault("invalid_token_budget")
-    trimmed = hs.fit_package_to_budget(context, budget, wire="compact")
-    serialized = trimmed.to_wire_json()
+    # The MCP result carries the canonical full dictionary, not the compact
+    # wire encoding. Fit conservatively using the full representation.
+    trimmed = hs.fit_package_to_budget(context, budget, wire="full")
+    context_dict = trimmed.to_dict()
+    serialized = json.dumps(context_dict, ensure_ascii=False)
     if len(serialized) // 4 > budget:
         return {"state": "budget_exceeded", "ready": False,
                 "scope": scope, "context": None}, None
@@ -344,7 +347,7 @@ def _assemble(args: dict):
             "snapshot": {k: v for k, v in cp.snapshot.items() if k != "_handoffstone_repo"},
             "included_decisions": len(trimmed.decisions),
             "omitted_decisions": len(active) - len(trimmed.decisions),
-            "context": trimmed.to_dict()}, trimmed
+            "context": context_dict}, trimmed
 
 
 def _atomic_write_records(scope: str, records: list) -> str:
