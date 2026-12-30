@@ -45,6 +45,13 @@ evidence locators remain true. Do not run multiple writers against the same
 store concurrently. These limits are explicit and should be considered before
 using it in an automated or shared environment.
 
+Tool errors use stable codes without echoing repository paths or request contents:
+`repo_path_not_found` means the requested repository path does not exist;
+`repo_detached_head` means it has no checked-out branch. Check out a branch before
+retrying. Requests larger than 2 MB receive a JSON-RPC `-32600` error with
+message `Request too large` and `id: null`. The server continues reading requests
+after any of these errors.
+
 Run `python test_mcp_bridge.py` for protocol, validation, and persistence checks.
 The CI package smoke test installs the wheel and invokes the generated command
 from a directory outside the source checkout.
