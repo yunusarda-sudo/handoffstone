@@ -15,6 +15,8 @@ and this project follows [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 - MCP reports missing repository paths and detached HEAD with stable error codes,
   and answers oversized requests instead of leaving clients waiting (#33).
+- MCP resume and handoff fit the full context representation to `max_tokens`,
+  preserving the existing response shape and rejecting a core that cannot fit (#29).
 
 ## [0.1.0a4] - 2026-12-30
 

@@ -539,6 +539,65 @@ class RealCoreCompat(unittest.TestCase):
         self.assertTrue(resumed["context"]["decisions"][0]["evidence"][0]["verified"])
         self.assertTrue(resumed["repo"]["dirty_digest"])
 
+    def test_real_core_resume_and_handoff_fit_full_context_budget(self):
+        base = {"project_scope": "real", "repo_path": str(self.repo)}
+        decisions = [
+            {"title": f"Decision {i}", "decision": "Keep parser output stable",
+             "rationale": 'Retain the full response shape for "café" and other text.'}
+            for i in range(40)
+        ]
+        for start in (0, 20):
+            self._call("context_checkpoint", dict(
+                base, agent="agent", label="halted",
+                snapshot={"active_task": "probe", "next_action": "verify"},
+                decisions=decisions[start:start + 20]))
+
+        for budget in (500, 1000, 2000, 4000):
+            with self.subTest(budget=budget):
+                resumed = self._call("context_resume", dict(base, max_tokens=budget))
+                self.assertEqual(resumed["state"], "ready")
+                context = resumed["context"]
+                self.assertLessEqual(len(json.dumps(context, ensure_ascii=False)) // 4,
+                                     budget)
+                self.assertEqual(resumed["included_decisions"], len(context["decisions"]))
+                self.assertEqual(resumed["included_decisions"] + resumed["omitted_decisions"], 40)
+                self.assertEqual(context["working_state"]["next_action"], "verify")
+
+        large = self._call("context_resume", dict(base, max_tokens=30000))
+        self.assertEqual(large["included_decisions"], 40)
+        self.assertEqual(large["omitted_decisions"], 0)
+        self.assertEqual(len(large["context"]["decisions"]), 40)
+
+        small = self._call("context_resume", dict(base, max_tokens=1000))
+        self.assertGreater(small["included_decisions"], 0)
+        self.assertGreater(small["omitted_decisions"], 0)
+        handoff = self._call("context_handoff", dict(
+            base, source_agent="agent", target_agent="other", task_summary="continue",
+            max_tokens=1000))
+        self.assertTrue(handoff["written"])
+        rows = [json.loads(line) for line in (self.store / "real.jsonl").read_text().splitlines()]
+        stored = next(row["package"] for row in rows if row["id"] == handoff["handoff_id"])
+        self.assertLessEqual(len(json.dumps(stored, ensure_ascii=False)) // 4, 1000)
+        self.assertEqual(len(stored["decisions"]), small["included_decisions"])
+
+    def test_real_core_resume_rejects_oversized_full_working_state(self):
+        base = {"project_scope": "real", "repo_path": str(self.repo)}
+        self._call("context_checkpoint", dict(
+            base, agent="agent", label="halted",
+            snapshot={"active_task": "x" * 1500, "next_action": "verify"}))
+
+        resumed = self._call("context_resume", dict(base, max_tokens=500))
+        self.assertEqual(resumed["state"], "budget_exceeded")
+        self.assertFalse(resumed["ready"])
+        self.assertIsNone(resumed["context"])
+
+        store_path = self.store / "real.jsonl"
+        before = store_path.read_bytes()
+        self._call("context_handoff", dict(
+            base, source_agent="agent", target_agent="other", task_summary="continue",
+            max_tokens=500), expected_error="handoff_blocked_budget_exceeded")
+        self.assertEqual(store_path.read_bytes(), before)
+
     def test_real_core_corrupt_store_surfaces(self):
         self._call("context_checkpoint", {
             "project_scope": "real", "repo_path": str(self.repo), "agent": "real",
