@@ -25,6 +25,8 @@ import handoffstone as hs
 PROTOCOL = "2025-06-18"
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 MAX_LINE = 2 * 1024 * 1024
+DECISION_FIELDS = {"title", "decision", "rationale", "alternatives", "status", "supersedes"}
+ALTERNATIVE_FIELDS = {"option", "reason_rejected"}
 
 
 def _server_version() -> str:
@@ -225,6 +227,19 @@ def _evidence(items: Any, repo: dict) -> list:
     return out
 
 
+def _alternatives(items: Any) -> list:
+    """Validate rejected options. Only fields the wire format keeps are accepted."""
+    if not isinstance(items, list) or len(items) > 20:
+        raise ToolFault("invalid_alternatives")
+    out = []
+    for item in items:
+        if not isinstance(item, dict) or not set(item) <= ALTERNATIVE_FIELDS:
+            raise ToolFault("invalid_alternatives")
+        out.append({"option": _string(item, "option"),
+                    "reason_rejected": _string(item, "reason_rejected", False)})
+    return out
+
+
 def _verify(kind: str, locator: str, repo: dict) -> bool:
     root = Path(repo["root"])
     if kind == "file":
@@ -416,6 +431,9 @@ def _checkpoint(args: dict) -> dict:
                 raise ToolFault("invalid_decisions") from None
         if not isinstance(d, dict):
             raise ToolFault("invalid_decisions")
+        # Refuse fields we would not store: "written" must not hide lost data.
+        if not set(d) <= DECISION_FIELDS:
+            raise ToolFault("unknown_decision_field")
         decisions[i] = d
         _string(d, "title"); _string(d, "decision"); _string(d, "rationale")
         if d.get("status", "agent_inferred") not in {"agent_inferred", "user_asserted", "verified"}:
@@ -427,6 +445,7 @@ def _checkpoint(args: dict) -> dict:
             raise ToolFault("independent_verification_required")
         if not isinstance(d.get("supersedes", []), list):
             raise ToolFault("invalid_supersedes")
+        d["alternatives"] = _alternatives(d.get("alternatives", []))
     # A scope already tied to another repository/branch cannot be reused.
     # Without this check a newer checkpoint could expose an older repo's decisions.
     rows = _load(scope)
@@ -449,6 +468,7 @@ def _checkpoint(args: dict) -> dict:
                 hs.RecordKind.DECISION_RECORD,
                 project_scope=scope, created_by=agent,
                 title=d["title"], decision=d["decision"], rationale=d["rationale"],
+                alternatives=d["alternatives"],
                 evidence=evidence,
                 status=hs.VerificationStatus(d.get("status", "agent_inferred")),
                 supersedes=d.get("supersedes", []))
@@ -561,6 +581,9 @@ def _reply(req: dict) -> dict | None:
         if name not in implementations:
             raise ToolFault("unknown_tool")
         _required_core()
+        schema = next(t["inputSchema"] for t in TOOLS if t["name"] == name)
+        if not set(args) <= set(schema["properties"]):
+            raise ToolFault("unknown_argument")
         result = implementations[name](args)
         _guard_data(result)
         out = {"result": result}

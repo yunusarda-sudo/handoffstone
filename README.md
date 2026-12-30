@@ -36,8 +36,8 @@ under `~/.handoffstone`, or under `$HANDOFFSTONE_HOME` if set.
 ## Install
 
 ```bash
-# A tagged GitHub release (v0.1.0a3 includes the MCP server)
-python -m pip install "git+https://github.com/yunusarda-sudo/handoffstone.git@v0.1.0a3"
+# A tagged GitHub release (v0.1.0a4 includes the MCP server)
+python -m pip install "git+https://github.com/yunusarda-sudo/handoffstone.git@v0.1.0a4"
 
 # From a clone, with the optional dev extra (jsonschema, used by the schema contract test)
 python -m pip install -e '.[dev]'
@@ -217,7 +217,7 @@ per-axis tables come from before the v0.1.0a3 constraint-ordering change.
 
 ## Status
 
-`v0.1.0a3`, public alpha. APIs and the on-disk format may still change.
+`v0.1.0a4`, public alpha. APIs and the on-disk format may still change.
 Automated tests cover the MCP stdio lifecycle. One manual cross-client trial,
 Cursor Composer → Codex CLI, has been recorded in
 [docs/cross-client-trial-results.md](docs/cross-client-trial-results.md); the
