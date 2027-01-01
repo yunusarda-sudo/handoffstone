@@ -15,6 +15,26 @@ import handoffstone_mcp as mcp
 
 
 class McpProtocolUnitTests(unittest.TestCase):
+    def test_checkpoint_schema_describes_nested_requirements_and_limits(self):
+        reply = mcp._reply({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        schema = next(t["inputSchema"] for t in reply["result"]["tools"]
+                      if t["name"] == "context_checkpoint")
+        props = schema["properties"]
+        self.assertEqual(set(props["snapshot"]["required"]), {"active_task", "next_action"})
+        self.assertTrue(props["snapshot"]["additionalProperties"])
+        self.assertEqual(props["decisions"]["maxItems"], 20)
+        decision, encoded = props["decisions"]["items"]["anyOf"]
+        self.assertEqual(set(decision["required"]), {"title", "decision", "rationale"})
+        self.assertEqual(encoded["type"], "string")
+        self.assertEqual(decision["properties"]["title"]["maxLength"], 30000)
+        self.assertEqual(decision["properties"]["status"]["enum"], ["agent_inferred", "user_asserted"])
+        self.assertEqual(decision["properties"]["alternatives"]["maxItems"], 20)
+        self.assertEqual(props["evidence"]["maxItems"], 30)
+        evidence = props["evidence"]["items"]
+        self.assertEqual(set(evidence["required"]), {"kind", "locator"})
+        self.assertEqual(set(evidence["properties"]["kind"]["enum"]),
+                         {"file", "commit", "test", "url", "memory", "conversation"})
+
     def test_oversized_request_returns_error_and_keeps_serving(self):
         oversized = b"private request contents" + b" " * mcp.MAX_LINE + b"\n"
         ping = b'{"jsonrpc":"2.0","id":42,"method":"ping"}\n'

@@ -545,13 +545,52 @@ def _handoff(args: dict) -> dict:
             "scope": result["scope"], "checkpoint_id": result["checkpoint_id"]}
 
 
+_REQUIRED_TEXT_SCHEMA = {"type": "string", "pattern": r"\S", "maxLength": 30000}
+_DECISION_SCHEMA = {
+    "type": "object", "description": "A decision to retain with its reasoning.",
+    "properties": {
+        "title": {**_REQUIRED_TEXT_SCHEMA, "description": "Short decision title."},
+        "decision": {**_REQUIRED_TEXT_SCHEMA, "description": "The chosen action or approach."},
+        "rationale": {**_REQUIRED_TEXT_SCHEMA, "description": "Why this choice was made."},
+        "status": {"type": "string", "enum": ["agent_inferred", "user_asserted"],
+                   "description": "Defaults to agent_inferred; verified requires an independent verifier."},
+        "supersedes": {"type": "array", "items": {"type": "string"},
+                       "description": "Existing decision IDs this decision replaces."},
+        "alternatives": {"type": "array", "maxItems": 20,
+                         "description": "Rejected alternatives and the reasons for rejecting them.",
+                         "items": {"type": "object", "properties": {
+                             "option": {**_REQUIRED_TEXT_SCHEMA, "description": "Rejected option."},
+                             "reason_rejected": {"type": "string", "maxLength": 30000,
+                                                 "description": "Why this option was rejected."}},
+                             "required": ["option"], "additionalProperties": False}},
+    },
+    "required": ["title", "decision", "rationale"], "additionalProperties": False,
+}
+
 TOOLS = [
     {"name": "context_checkpoint", "description": "Store a Git-bound project checkpoint and optional decisions (writes).",
      "inputSchema": {"type": "object", "properties": {
          "project_scope": {"type": "string"}, "repo_path": {"type": "string"},
          "agent": {"type": "string"}, "label": {"type": "string"},
-         "snapshot": {"type": "object"}, "evidence": {"type": "array"},
-         "decisions": {"type": "array"}, "parent_checkpoint": {"type": "string"}},
+         "snapshot": {"type": "object", "description": "Current task state; custom keys are retained.",
+                      "properties": {
+                          "active_task": {"type": "string", "description": "Task currently in progress."},
+                          "next_action": {"type": "string", "description": "Next action for the receiving agent."}},
+                      "required": ["active_task", "next_action"], "additionalProperties": True},
+         "evidence": {"type": "array", "maxItems": 30,
+                      "description": "Evidence references; the server determines verification status.",
+                      "items": {"type": "object", "properties": {
+                          "kind": {"type": "string", "enum": ["file", "commit", "test", "url", "memory", "conversation"],
+                                   "description": "Type of evidence reference."},
+                          "locator": {**_REQUIRED_TEXT_SCHEMA, "description": "Location or identifier of the evidence."},
+                          "description": {"type": "string", "maxLength": 30000,
+                                          "description": "Optional explanation of the evidence."},
+                          "id": {"description": "Optional reference ID; converted to a string, or generated if empty."}},
+                          "required": ["kind", "locator"]}},
+         "decisions": {"type": "array", "maxItems": 20, "description": "Decisions captured with this checkpoint.",
+                       "items": {"anyOf": [_DECISION_SCHEMA, {
+                           "type": "string", "description": "A JSON-encoded decision object with the same required fields and limits."}]}},
+         "parent_checkpoint": {"type": "string"}},
          "required": ["project_scope", "repo_path", "agent", "label", "snapshot"],
          "additionalProperties": False}},
     {"name": "context_resume", "description": "Read matching Git-bound project context (read-only).",
