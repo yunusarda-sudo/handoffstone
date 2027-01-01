@@ -365,8 +365,8 @@ class CheckpointInputTests(unittest.TestCase):
         return self.call("context_checkpoint", agent="a", label="l", snapshot={
             "active_task": "t", "next_action": "n"}, **extra)
 
-    def assert_refused(self, result, code):
-        self.assertEqual(result, {"error": {"code": code}})
+    def assert_refused(self, result, code, **extra):
+        self.assertEqual(result, {"error": {"code": code, **extra}})
         self.assertFalse(self.store.exists(), "nothing may be written")
 
     def test_alternatives_survive_checkpoint_and_resume(self):
@@ -390,8 +390,35 @@ class CheckpointInputTests(unittest.TestCase):
                 self.assert_refused(self.checkpoint({"alternatives": bad}), code)
 
     def test_secret_in_alternative_is_refused(self):
-        self.assert_refused(self.checkpoint({"alternatives": [
-            {"option": "x", "reason_rejected": "sk-" + "a" * 30}]}), "unsafe_content_rejected")
+        secret = "sk-" + "a" * 30
+        res = self.checkpoint({"alternatives": [{"option": "x", "reason_rejected": secret}]})
+        self.assert_refused(
+            res,
+            "unsafe_content_rejected",
+            rule="openai_api_key",
+            field="decisions[0].alternatives[0].reason_rejected",
+        )
+        self.assertNotIn(secret, json.dumps(res))
+
+    def test_unsafe_content_rejected_reports_rule_and_field_without_leaking_text(self):
+        cases = [
+            ("Clone with git@github.com:org/repo.git", "email", "git@github.com"),
+            ("Session token: expires after 30 minutes", "credential_assignment", "expires"),
+            ("Password: hash with argon2id", "credential_assignment", "argon2id"),
+            ("Use bearer tokens in the header", "bearer_token", "bearer tokens"),
+        ]
+        for text, expected_rule, sensitive_fragment in cases:
+            with self.subTest(rule=expected_rule, text=text):
+                res = self.checkpoint({"rationale": text})
+                self.assert_refused(
+                    res,
+                    "unsafe_content_rejected",
+                    rule=expected_rule,
+                    field="decisions[0].rationale",
+                )
+                raw = json.dumps(res)
+                self.assertNotIn(sensitive_fragment, raw)
+                self.assertNotIn(text, raw)
 
     def test_unknown_input_is_refused(self):
         self.assert_refused(self.checkpoint(constraints=[{"constraint": "x"}]), "unknown_argument")

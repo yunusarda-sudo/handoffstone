@@ -10,6 +10,7 @@ and this project follows [PEP 440](https://peps.python.org/pep-0440/) versioning
 ### Changed
 
 - `README.md` and `docs/MCP.md` install the package from PyPI, and README links are absolute so that they also work on the PyPI project page.
+- MCP `unsafe_content_rejected` errors now include `rule` (the matched secret rule name) and `field` (the input field path) without echoing the rejected value (#32).
 
 ### Fixed
 
