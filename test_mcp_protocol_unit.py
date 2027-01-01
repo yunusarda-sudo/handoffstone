@@ -1,6 +1,7 @@
 """In-process unit tests for handoffstone_mcp protocol, routing, and boundaries."""
 from __future__ import annotations
 
+import io
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,20 @@ import handoffstone_mcp as mcp
 
 
 class McpProtocolUnitTests(unittest.TestCase):
+    def test_oversized_request_returns_error_and_keeps_serving(self):
+        oversized = b"private request contents" + b" " * mcp.MAX_LINE + b"\n"
+        ping = b'{"jsonrpc":"2.0","id":42,"method":"ping"}\n'
+        output = io.StringIO()
+        with mock.patch.object(mcp.sys, "stdin", mock.Mock(buffer=io.BytesIO(oversized + ping))):
+            with mock.patch.object(mcp.sys, "stdout", output):
+                mcp.main()
+        replies = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(len(replies), 2)
+        self.assertEqual(replies[0], {"jsonrpc": "2.0", "id": None, "error": {
+            "code": -32600, "message": "Request too large"}})
+        self.assertEqual(replies[1], {"jsonrpc": "2.0", "id": 42, "result": {}})
+        self.assertNotIn("private request contents", output.getvalue())
+
     def test_scope_validation(self):
         self.assertEqual(mcp._scope("valid-scope_1"), "valid-scope_1")
         self.assertEqual(mcp._scope("Project42"), "Project42")
@@ -281,6 +296,43 @@ class McpProtocolUnitTests(unittest.TestCase):
 
 class CheckpointInputTests(unittest.TestCase):
     """context_checkpoint must store what it is sent, or refuse the call."""
+
+    def test_outside_root_has_same_error_for_existing_and_missing_paths(self):
+        outside = self.repo.parent / "private-outside"
+        outside.mkdir()
+        for path in (outside, outside / "missing", self.repo / ".." / "absent-sibling"):
+            with self.subTest(path=path):
+                reply = mcp._reply({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                    "params": {"name": "context_resume", "arguments": {
+                                        "project_scope": "demo", "repo_path": str(path)}}})
+                self.assertTrue(reply["result"]["isError"])
+                self.assertEqual(json.loads(reply["result"]["content"][0]["text"]),
+                                 {"error": {"code": "repo_outside_allowed_root"}})
+                self.assertNotIn(str(path), json.dumps(reply))
+
+    def test_missing_repository_has_stable_error_and_server_recovers(self):
+        missing = self.repo / "private-missing-path"
+        reply = mcp._reply({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": "context_resume", "arguments": {
+                                "project_scope": "demo", "repo_path": str(missing)}}})
+        self.assertTrue(reply["result"]["isError"])
+        self.assertEqual(json.loads(reply["result"]["content"][0]["text"]),
+                         {"error": {"code": "repo_path_not_found"}})
+        self.assertNotIn(str(missing), json.dumps(reply))
+        self.assertEqual(mcp._repo(str(self.repo))["branch"], "main")
+
+    def test_detached_head_has_stable_error_and_server_recovers(self):
+        subprocess.run(["git", "checkout", "--detach", "HEAD"], cwd=self.repo,
+                       check=True, capture_output=True)
+        reply = mcp._reply({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": "context_resume", "arguments": {
+                                "project_scope": "demo", "repo_path": str(self.repo)}}})
+        self.assertTrue(reply["result"]["isError"])
+        self.assertEqual(json.loads(reply["result"]["content"][0]["text"]),
+                         {"error": {"code": "repo_detached_head"}})
+        self.assertNotIn(str(self.repo), json.dumps(reply))
+        subprocess.run(["git", "checkout", "main"], cwd=self.repo, check=True, capture_output=True)
+        self.assertEqual(mcp._repo(str(self.repo))["branch"], "main")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

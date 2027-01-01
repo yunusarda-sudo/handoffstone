@@ -174,13 +174,21 @@ def _repo(path: Any) -> dict:
     if not isinstance(path, str) or not path.strip():
         raise ToolFault("repo_path_required")
     allowed = Path(os.environ["HANDOFFSTONE_ALLOWED_REPO_ROOT"]).resolve(strict=True)
-    p = Path(path).resolve(strict=True)
+    candidate = Path(path).resolve(strict=False)
+    if not candidate.is_relative_to(allowed):
+        raise ToolFault("repo_outside_allowed_root")
+    try:
+        p = candidate.resolve(strict=True)
+    except FileNotFoundError:
+        raise ToolFault("repo_path_not_found") from None
     if not p.is_relative_to(allowed):
         raise ToolFault("repo_outside_allowed_root")
     root = Path(_git(p, "rev-parse", "--show-toplevel")).resolve(strict=True)
     if not root.is_relative_to(allowed):
         raise ToolFault("git_root_outside_allowed_root")
-    branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    if branch == "HEAD":
+        raise ToolFault("repo_detached_head")
     head = _git(root, "rev-parse", "HEAD")
     dirty = _worktree_digest(root, branch, head)
     return {"root": str(root), "branch": branch, "head": head, "dirty_digest": dirty}
@@ -333,8 +341,11 @@ def _assemble(args: dict):
     budget = args.get("max_tokens", 6000)
     if type(budget) is not int or not 500 <= budget <= 30000:
         raise ToolFault("invalid_token_budget")
-    trimmed = hs.fit_package_to_budget(context, budget, wire="compact")
-    serialized = trimmed.to_wire_json()
+    # The MCP result carries the canonical full dictionary, not the compact
+    # wire encoding. Fit conservatively using the full representation.
+    trimmed = hs.fit_package_to_budget(context, budget, wire="full")
+    context_dict = trimmed.to_dict()
+    serialized = json.dumps(context_dict, ensure_ascii=False)
     if len(serialized) // 4 > budget:
         return {"state": "budget_exceeded", "ready": False,
                 "scope": scope, "context": None}, None
@@ -343,7 +354,7 @@ def _assemble(args: dict):
             "snapshot": {k: v for k, v in cp.snapshot.items() if k != "_handoffstone_repo"},
             "included_decisions": len(trimmed.decisions),
             "omitted_decisions": len(active) - len(trimmed.decisions),
-            "context": trimmed.to_dict()}, trimmed
+            "context": context_dict}, trimmed
 
 
 def _atomic_write_records(scope: str, records: list) -> str:
@@ -617,7 +628,10 @@ def main() -> None:
     # stdout is exclusively for JSON-RPC messages, never debug prints.
     for raw in sys.stdin.buffer:
         if len(raw) > MAX_LINE:
-            continue  # refuse oversized requests without echoing contents
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {
+                "code": -32600, "message": "Request too large"}}, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+            continue
         try:
             req = json.loads(raw)
             if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
